@@ -1,42 +1,53 @@
 # dsh-win32
 
-## 修好 Windows 上的 DSH，不需要 WSL
+[![npm](https://img.shields.io/npm/v/dsh-win32?style=flat-square&label=npm&color=cb3837)](https://www.npmjs.com/package/dsh-win32)
+[![CI](https://img.shields.io/github/actions/workflow/status/sjh9714/dsh-win32/ci.yml?style=flat-square&label=CI)](https://github.com/sjh9714/dsh-win32/actions/workflows/ci.yml)
+[![stars](https://img.shields.io/github/stars/sjh9714/dsh-win32?style=flat-square)](https://github.com/sjh9714/dsh-win32/stargazers)
+![win32](https://img.shields.io/badge/platform-win32-0078D4?style=flat-square)
+[![MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](../LICENSE)
 
-**官方 PowerShell。Workspace Write。一条命令。**
+**修好并实测验证 Windows 原生 DeepSeek Harness。官方 PowerShell。Workspace Write。不需要 WSL。**
 
 ```powershell
 npx dsh-win32 setup
 ```
 
-当前版 DeepSeek Harness 已经自带持久 PowerShell 和 Windows ACL 沙箱。dsh-win32 会检查这套官方能力，定位已知的 Windows 故障，只执行能够验证安全的修复，并创建桌面快捷方式。
+[English](../README.md) · [首次排错指南](https://github.com/sjh9714/dsh-win32/blob/master/docs/windows-first-run.zh.md) · [Coding Agent 指令](https://github.com/sjh9714/dsh-win32/blob/master/docs/agent-setup.md#中文) · [禁用/卸载旧插件](./uninstall.zh.md) · [Windows 实证与旧版细节](./windows-details.md)
 
-当前路径不会安装 Git、PowerShell、busybox、WSL，也不会把另一个 DSH bundle 写进 profile。
+当前版 DeepSeek Harness 已经自带持久 PowerShell 和 Windows ACL 沙箱。`dsh-win32` 会检查这套官方能力，定位已知的 Windows 故障，只执行能够验证安全的修复，并创建桌面快捷方式。当前路径不会安装 Git、PowerShell、busybox、WSL，也不会把另一个 DSH bundle 写进 profile。
 
-当前版 DSH 请使用上面的独立 CLI。不要为这条路径运行 `dsh plugin --profile web add dsh-win32`：那会安装旧版 bundle，不是当前 Windows 配置方式。
-
-[English](../README.md) · [Windows 实证与旧版细节](./windows-details.md)
-
-**DSH 已经坏了，想禁用/卸载旧插件？** 请看[禁用、卸载与恢复（disable / uninstall / remove）](./uninstall.zh.md)。从 0.17.14 起，`npx dsh-win32@0.17.14 disable --profile web` 可离线预览；关闭 DSH 后添加 `--apply`，先备份 manifest，再解除旧 bundle 启用，不需要 DSH 能启动。
-
-让 coding agent 帮忙时，可以复制[安装与验收指令](https://github.com/sjh9714/dsh-win32/blob/master/docs/agent-setup.md#中文)。第一次排错请看[Windows PowerShell 故障：先诊断，再验证](https://github.com/sjh9714/dsh-win32/blob/master/docs/windows-first-run.zh.md)。
-
-<p>
-<a href="https://www.npmjs.com/package/dsh-win32"><img src="https://img.shields.io/npm/v/dsh-win32?style=flat-square&label=npm&color=cb3837" alt="npm"></a>
-<a href="https://github.com/sjh9714/dsh-win32/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/sjh9714/dsh-win32/ci.yml?style=flat-square&label=CI" alt="CI"></a>
-<a href="https://github.com/sjh9714/dsh-win32/stargazers"><img src="https://img.shields.io/github/stars/sjh9714/dsh-win32?style=flat-square" alt="stars"></a>
-<img src="https://img.shields.io/badge/platform-win32-0078D4?style=flat-square" alt="win32">
-</p>
-
-## 当前安装流程
-
-**可复现的安装演示，不是真实录屏。**
+> **注意**：当前版 DSH 请使用上面的独立 CLI，不要为这条路径运行 `dsh plugin --profile web add dsh-win32`（那会安装旧版 bundle）。如果 DSH 已经无法启动，需要离线停用旧插件，请运行 `npx dsh-win32@0.17.14 disable --profile web`（关闭 DSH 后加 `--apply` 备份 manifest 并解除旧 bundle），详见[禁用、卸载与恢复](./uninstall.zh.md)。
 
 ![当前 DSH 上的 dsh-win32 安装流程](../assets/demo.gif)
 
-这条命令会完成下面的工作。
+*可复现的安装演示（不是真实录屏）。检查官方持久 PowerShell 与 Workspace Write 包、创建快捷方式，并保持默认 Minimal 预设不变。*
+
+## 工作原理
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/windows-architecture-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="../assets/windows-architecture-light.png" />
+  <img alt="dsh-win32 原生 Windows 验证与安全修复架构" src="../assets/windows-architecture-light.png" />
+</picture>
+
+## 命令速览
+
+| 命令 | 模式 | 平台 | 用途 |
+| --- | --- | --- | --- |
+| `npx dsh-win32 setup` | 安全配置 | Windows | 检查官方 DSH 栈、PowerShell 7 与 `koffi`，创建桌面快捷方式 |
+| `npx dsh-win32 setup --verify` | 配置 + 验收 | Windows | 先执行 `setup`，再在隔离环境中实测 PTY 与 ACL 沙箱 |
+| `npx dsh-win32 verify [--json]` | 隔离实测 | Windows | 不调用模型与 API Key，直接验证已安装 DSH 组件链 |
+| `npx dsh-win32 doctor [--json]` | 只读诊断 | Win · macOS · Linux | 检查官方包契约与本机故障（输出 `dsh-doctor/v1`） |
+| `npx dsh-win32 fix` | 定向修复 | Windows | 仅修复已知损坏或加载失败的 `koffi` 并二次验证 |
+| `npx dsh-win32 preflight [--target]` | 只读检查 | Win · macOS · Linux | 升级前检查插件兼容、Node 版本、PowerShell 7 与版本变更提醒 |
+| `npx dsh-win32 disable --profile web` | 预览 / `--apply` | Win · macOS · Linux | 离线备份 manifest 并安全断开旧版 bundle |
+
+## 当前安装流程
+
+`npx dsh-win32 setup` 会完成以下工作：
 
 - 检查官方持久 PowerShell 和 Workspace Write package
-- 检查 PowerShell 7 与已知损坏的 koffi runtime
+- 检查 PowerShell 7 与已知损坏的 `koffi` runtime
 - 为 Web profile 创建 `DeepSeek Harness` 桌面快捷方式
 - 不修改官方 profile 和 Minimal 预设
 - 输出第一次会话所需的准确步骤
@@ -61,7 +72,7 @@ npx dsh-win32 fix
 
 `doctor` 检查官方 Windows stack 和本机已知故障。JSON 输出遵循 `dsh-doctor/v1`。
 
-`fix` 只处理已知损坏或真实加载失败的 koffi 版本，修复后会再次执行加载验证。
+`fix` 只处理已知损坏或真实加载失败的 `koffi` 版本，修复后会再次执行加载验证。
 
 ## 升级前先检查
 
@@ -118,4 +129,4 @@ npx dsh-win32 doctor --legacy
 
 ## License
 
-MIT.
+[MIT](../LICENSE)

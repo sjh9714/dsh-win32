@@ -1,54 +1,60 @@
 # dsh-win32
 
-## Fix DSH on Windows. No WSL.
+[![npm](https://img.shields.io/npm/v/dsh-win32?style=flat-square&label=npm&color=cb3837)](https://www.npmjs.com/package/dsh-win32)
+[![CI](https://img.shields.io/github/actions/workflow/status/sjh9714/dsh-win32/ci.yml?style=flat-square&label=CI)](https://github.com/sjh9714/dsh-win32/actions/workflows/ci.yml)
+[![stars](https://img.shields.io/github/stars/sjh9714/dsh-win32?style=flat-square)](https://github.com/sjh9714/dsh-win32/stargazers)
+![win32](https://img.shields.io/badge/platform-win32-0078D4?style=flat-square)
+[![MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](./LICENSE)
 
-**Official PowerShell. Workspace Write. One command.**
+**Fix and live-verify DeepSeek Harness on native Windows. Official PowerShell. Workspace Write. No WSL.**
 
 ```powershell
 npx dsh-win32 setup
 ```
 
-Current DeepSeek Harness already includes persistent PowerShell and a Windows ACL sandbox. dsh-win32 checks that official stack, finds known Windows failures, applies the repairs it can prove safe, and creates a desktop shortcut.
+[中文](./docs/README.zh.md) · [First-Run Walkthrough](./docs/windows-first-run.md) · [中文排错指南](https://github.com/sjh9714/dsh-win32/blob/master/docs/windows-first-run.zh.md) · [Coding Agent Prompt](https://github.com/sjh9714/dsh-win32/blob/master/docs/agent-setup.md) · [Disable / Uninstall](./docs/uninstall.md) · [Windows Evidence](./docs/windows-details.md)
 
-It does not install Git, PowerShell, busybox, WSL, or another DSH bundle on the current path.
+Current DeepSeek Harness already includes persistent PowerShell and a Windows ACL sandbox. `dsh-win32` checks that official stack, finds known Windows failures, applies only repairs it can prove safe, and creates a desktop shortcut. It does not install Git, PowerShell, busybox, WSL, or another DSH bundle on the current path.
 
-Use the standalone CLI above on current DSH. Do **not** run `dsh plugin --profile web add dsh-win32` for this workflow: that installs the legacy bundle, not the current Windows setup path.
-
-[中文](./docs/README.zh.md) · [Windows evidence and legacy details](./docs/windows-details.md)
-
-Using a coding agent? [Copy the setup and verification request](https://github.com/sjh9714/dsh-win32/blob/master/docs/agent-setup.md). For a guided walkthrough, see [Windows troubleshooting in Chinese](https://github.com/sjh9714/dsh-win32/blob/master/docs/windows-first-run.zh.md).
-
-Start with the [Windows first-run walkthrough](./docs/windows-first-run.md) if DSH will not launch or a check fails. It follows one problem from diagnosis through the next verification step. [Share your first-run result](https://github.com/sjh9714/dsh-win32/issues/new?template=first-run.md), including attempts that are still blocked.
-
-**Need to disable or uninstall the old plugin, even when DSH cannot start?** See [disable / uninstall / remove](./docs/uninstall.md). From 0.17.14, `npx dsh-win32@0.17.14 disable --profile web` previews offline deactivation; after stopping DSH, add `--apply` to back up the manifest and disconnect only the old bundle.
-
-<p>
-<a href="https://www.npmjs.com/package/dsh-win32"><img src="https://img.shields.io/npm/v/dsh-win32?style=flat-square&label=npm&color=cb3837" alt="npm"></a>
-<a href="https://github.com/sjh9714/dsh-win32/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/sjh9714/dsh-win32/ci.yml?style=flat-square&label=CI" alt="CI"></a>
-<a href="https://github.com/sjh9714/dsh-win32/stargazers"><img src="https://img.shields.io/github/stars/sjh9714/dsh-win32?style=flat-square" alt="stars"></a>
-<img src="https://img.shields.io/badge/platform-win32-0078D4?style=flat-square" alt="win32">
-<img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT">
-</p>
-
-## See the current setup
-
-**Reproduced setup flow. This is not a screen recording.**
+> **Important:** Use the standalone CLI above on current DSH. Do **not** run `dsh plugin --profile web add dsh-win32` for this workflow: that installs the legacy bundle, not the current Windows setup path. Need to disconnect the old plugin offline even when DSH cannot start? Run `npx dsh-win32@0.17.14 disable --profile web` (then add `--apply` after stopping DSH). See [disable / uninstall / remove](./docs/uninstall.md).
 
 ![Reproduced dsh-win32 setup on current DSH](./assets/demo.gif)
 
-The command checks the official persistent PowerShell and Workspace Write packages, creates the shortcut, and leaves the profile on the stock Minimal preset.
+*Reproduced setup flow (not a screen recording). Checks the official persistent PowerShell and Workspace Write packages, creates the shortcut, and leaves the profile on the stock Minimal preset.*
+
+## How dsh-win32 works
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/windows-architecture-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="./assets/windows-architecture-light.png" />
+  <img alt="dsh-win32 native Windows verification and safe repair architecture" src="./assets/windows-architecture-light.png" />
+</picture>
+
+## Command overview
+
+| Command | Mode | Platform | Purpose |
+| --- | --- | --- | --- |
+| `npx dsh-win32 setup` | Safe setup | Windows | Checks official DSH stack, PowerShell 7 & `koffi`, creates desktop shortcut |
+| `npx dsh-win32 setup --verify` | Setup + probe | Windows | Runs `setup` followed by live isolated PTY + ACL sandbox acceptance |
+| `npx dsh-win32 verify [--json]` | Isolated probe | Windows | Model- and API-key-free acceptance check against an installed DSH stack |
+| `npx dsh-win32 doctor [--json]` | Read-only | Win · macOS · Linux | Verifies published Windows package contract & local failures (`dsh-doctor/v1`) |
+| `npx dsh-win32 fix` | Targeted repair | Windows | Repairs known broken or non-loading `koffi` bindings and re-verifies load |
+| `npx dsh-win32 preflight [--target]` | Read-only | Win · macOS · Linux | Checks plugins, Node floor, PowerShell 7 & breaking rules before upgrading |
+| `npx dsh-win32 disable --profile web` | Preview / `--apply` | Win · macOS · Linux | Backs up manifest and disconnects the old legacy bundle offline |
+
+If DSH will not launch or a check fails, start with the [Windows first-run walkthrough](./docs/windows-first-run.md) and [share your first-run result](https://github.com/sjh9714/dsh-win32/issues/new?template=first-run.md), including attempts that are still blocked.
 
 ## What setup does
 
 - Checks the latest published DSH Windows package contract
-- Checks PowerShell 7 and known broken koffi runtimes
+- Checks PowerShell 7 and known broken `koffi` runtimes
 - Creates a `DeepSeek Harness` desktop shortcut for the Web profile
 - Leaves the official profile and preset unchanged
 - Shows the exact next steps for a first session
 
 After setup, open DSH, add a workspace, choose the stock **Minimal** preset, and keep **Workspace Write** enabled.
 
-Use another profile without creating a shortcut.
+Use another profile without creating a shortcut:
 
 ```powershell
 npx dsh-win32 setup --profile desktop --no-shortcut
@@ -106,7 +112,7 @@ npx dsh-win32 fix
 
 `doctor` verifies the published DSH Windows package contract and checks local Windows failures. Its JSON output follows the `dsh-doctor/v1` envelope. Use `verify` when you need live evidence from the installed stack rather than registry metadata.
 
-`fix` only repairs installed koffi versions that are known broken or fail a real runtime load. It verifies the load again after repair.
+`fix` only repairs installed `koffi` versions that are known broken or fail a real runtime load. It verifies the load again after repair.
 
 ## Check an upgrade before you run it
 
@@ -184,4 +190,4 @@ The legacy Git Bash preset needs `danger-full-access`. The legacy busybox preset
 
 ## License
 
-MIT.
+[MIT](./LICENSE)
