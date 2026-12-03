@@ -24,11 +24,14 @@ Current DeepSeek Harness already includes persistent PowerShell and a Windows AC
 
 ## How dsh-win32 works
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/windows-architecture-dark.png" />
-  <source media="(prefers-color-scheme: light)" srcset="./assets/windows-architecture-light.png" />
-  <img alt="dsh-win32 native Windows verification and safe repair architecture" src="./assets/windows-architecture-light.png" />
-</picture>
+```mermaid
+flowchart LR
+  Setup["npx dsh-win32 setup / doctor"] --> Check["Verify Official DSH Stack<br/>PowerShell 7 · koffi · package contract"]
+  Check --> Fix["Safe Targeted Repair<br/>broken koffi only · leaves stock preset"]
+  Check --> Probe["Isolated Acceptance Probe<br/>persistent PTY + Windows ACL sandbox"]
+  Fix --> Shortcut["Desktop Shortcut<br/>DeepSeek Harness (Web profile)"]
+  Probe --> Shortcut
+```
 
 ## Command overview
 

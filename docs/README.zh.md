@@ -24,11 +24,14 @@ npx dsh-win32 setup
 
 ## 工作原理
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../assets/windows-architecture-dark.png" />
-  <source media="(prefers-color-scheme: light)" srcset="../assets/windows-architecture-light.png" />
-  <img alt="dsh-win32 原生 Windows 验证与安全修复架构" src="../assets/windows-architecture-light.png" />
-</picture>
+```mermaid
+flowchart LR
+  Setup["npx dsh-win32 setup / doctor"] --> Check["检查官方 DSH 组件栈<br/>PowerShell 7 · koffi · 包契约"]
+  Check --> Fix["仅执行可验证的安全修复<br/>损坏 koffi · 保持 Minimal 预设"]
+  Check --> Probe["隔离验收实测<br/>持久 PTY + Windows ACL 沙箱"]
+  Fix --> Shortcut["创建桌面快捷方式<br/>DeepSeek Harness (Web profile)"]
+  Probe --> Shortcut
+```
 
 ## 命令速览
 
