@@ -56,7 +56,88 @@ function fixture(register: () => unknown = () => () => {}, workingDirectory = fa
   }
 }
 
+function storeFixture(failAnnouncement = false, declareRegistry = true) {
+  const events: string[] = []
+  const store = { name: 'store' }
+  const provider = { name: 'provider' }
+  const registry = { name: 'registry', apply: () => {} }
+  class Context {
+    fiber = { dispose: async () => { events.push('dispose') } }
+    plugin(plugin: any) {
+      if (plugin === store || plugin === provider || plugin === registry) events.push(plugin.name)
+      return { ctx: plugin?.inject?.includes('sessions') ? this : {} }
+    }
+    get(name: string) { return name === 'tools' ? { setRoot() {} } : {} }
+    sessionData = {
+      create: async (id: string) => ({
+        id,
+        flush: async () => { events.push('flush') },
+        close: async () => { events.push('close') },
+      }),
+    }
+    sessions = {
+      prepare: (data: { id: string }, options: { mode: string }) => {
+        events.push(options.mode)
+        return { id: data.id }
+      },
+      enter: () => () => { events.push('leave session') },
+      announce: () => { events.push('session') },
+    }
+    agents = {
+      enter: () => () => { events.push('leave agent') },
+      announce: async (_agent: unknown, source: string) => {
+        events.push(source)
+        if (failAnnouncement) throw new Error('announcement failed')
+      },
+    }
+  }
+  const load = async (name: string) => {
+    if (name === '@deepseek-ai/cordis') return { Context }
+    if (name === '@deepseek-ai/dsh-session') return { SessionId: (id: string) => id }
+    if (name === '@deepseek-ai/dsh-session-store') return { default: store }
+    if (name === '@deepseek-ai/dsh-session-data-persisted') return { default: provider }
+    if (name === '@deepseek-ai/dsh-tool-registry-native') return registry
+    return { default: {}, TerminalSessionService: {} }
+  }
+  const components = {
+    '@deepseek-ai/dsh-session-store': {},
+    '@deepseek-ai/dsh-session-data-persisted': {},
+    ...declareRegistry ? { '@deepseek-ai/dsh-tool-registry-native': {} } : {},
+  }
+  return { events, compose: () => composeOfficialHarness({ components } as ResolvedInstalledTree, load) }
+}
+
 describe('official verifier harness lifecycle', () => {
+  it.each([false, true])('closes the session writer and detaches both owners even on failed announcement (%s)', async fail => {
+    const installed = storeFixture(fail)
+    vi.stubEnv('DSH_WIN32_VERIFY_WORKSPACE', 'fixture-workspace')
+    try {
+      if (fail) await expect(installed.compose()).rejects.toThrow('official_components')
+      else {
+        const harness = await installed.compose()
+        expect(harness.agent.session.id).toBe(harness.agent.id)
+        await disposeOfficialHarness(harness)
+      }
+      expect(installed.events).toEqual([
+        'store', 'provider', 'registry', 'create', 'flush', 'session', 'startup',
+        'close', 'leave agent', 'leave session', 'dispose',
+      ])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('refuses a root-selecting tools service without the declared native registry', async () => {
+    const installed = storeFixture(false, false)
+    vi.stubEnv('DSH_WIN32_VERIFY_WORKSPACE', 'fixture-workspace')
+    try {
+      await expect(installed.compose()).rejects.toThrow('official_components')
+      expect(installed.events).toEqual(['store', 'provider', 'dispose'])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('mounts the declared native executor when the tools service selects executors', async () => {
     const installed = fixture(undefined, false, { selects: true, declared: true })
     vi.stubEnv('DSH_WIN32_VERIFY_WORKSPACE', 'fixture-workspace')
@@ -244,14 +325,14 @@ describe('pwsh tool dispatch', () => {
     expect(execute).toHaveBeenCalledWith(expect.objectContaining({ name: 'pwsh', arguments: { command: 'Get-Date' }, agent: 'agent', signal }))
   })
 
-  it('sends one raw model call through executor batches and returns its own result', async () => {
+  it.each(['setExecutor', 'setRoot'])('sends one raw model call through %s batches and returns its own result', async selector => {
     const execute = vi.fn(async (input: any) => ({
       results: [{ callId: 'other', result: { isError: true } }, { callId: input.calls[0].id, result: { isError: false, value: 'ok' } }],
       additionalContexts: [],
       concluded: false,
     }))
     const signal = new AbortController().signal
-    const result = await runPwshTool({ tools: { execute, setExecutor: () => {} } }, 'agent', 'Get-Date', signal)
+    const result = await runPwshTool({ tools: { execute, [selector]: () => {} } }, 'agent', 'Get-Date', signal)
     expect(result).toEqual({ isError: false, value: 'ok' })
     const input = execute.mock.calls[0]![0]
     expect(input).toMatchObject({ agent: 'agent', signal, calls: [{ type: 'tool-call', name: 'pwsh' }] })

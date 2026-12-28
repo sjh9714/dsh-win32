@@ -80,6 +80,23 @@ function writeInstalledTree(root: string, { components = true }: { components?: 
   return selected
 }
 
+function writeStoreTree(root: string): string {
+  const selected = writeInstalledTree(root)
+  const store = '@deepseek-ai/dsh-session-store'
+  const data = '@deepseek-ai/dsh-session-data-persisted'
+  const registry = '@deepseek-ai/dsh-tool-registry-native'
+  const names = [...baseComponents.filter(name => name !== '@deepseek-ai/dsh-session'), store, data, registry]
+  writePackage(root, '@deepseek-ai/dsh-base', {
+    dependencies: Object.fromEntries(names.map(name => [name, '1.0.0'])),
+  })
+  const peerDependencies = { '@deepseek-ai/dsh-session': '1.0.0', '@deepseek-ai/dsh-session-data': '1.0.0' }
+  writePackage(root, store, { peerDependencies })
+  writePackage(root, data, { peerDependencies })
+  writePackage(root, '@deepseek-ai/dsh-session-data')
+  writePackage(root, registry)
+  return selected
+}
+
 function workerPass(): VerifyReport {
   return {
     schema: 'dsh-win32/verify/v1',
@@ -139,6 +156,25 @@ describe('verify runtime eligibility', () => {
     expect(report.status).toBe('unsupported')
     expect(makeDirectories).not.toHaveBeenCalled()
   })
+
+  it.each([
+    ['24.9.0', false], ['24.22.2', false], ['24.22.3', true],
+    ['25.1.0', false], ['26.13.0', false], ['26.13.1', true],
+  ] as const)('checks the installed DSH engine before starting a worker on Node %s', async (nodeVersion, supported) => {
+    const range = '^24.22.3 || >=26.13.1'
+    const deps = fakeDependencies({ nodeVersion })
+    const makeDirectories = vi.fn(deps.makeDirectories)
+    const report = await verifyInstalledStack({}, {
+      ...deps, makeDirectories,
+      findInstalledDsh: () => ({ packageJson: 'fixture', source: 'explicit', version: '0.4.0-rc.1', nodeRange: range }),
+    })
+    expect(report.status).toBe(supported ? 'pass' : 'unsupported')
+    expect(makeDirectories).toHaveBeenCalledTimes(supported ? 1 : 0)
+    if (!supported) {
+      expect(report.reason).toContain(range)
+      expect(report.installedDshVersion).toBe('0.4.0-rc.1')
+    }
+  })
 })
 
 describe('verify isolation orchestration with fakes', () => {
@@ -161,12 +197,13 @@ describe('verify isolation orchestration with fakes', () => {
     const home = mkdtempSync(join(tmpdir(), 'dsh-win32-shared-profile-'))
     const manifest = join(home, 'profiles', 'node_modules', '@deepseek-ai', 'dsh', 'package.json')
     mkdirSync(join(manifest, '..'), { recursive: true })
-    writeFileSync(manifest, JSON.stringify({ name: '@deepseek-ai/dsh', version: '9.8.7' }))
+    writeFileSync(manifest, JSON.stringify({ name: '@deepseek-ai/dsh', version: '9.8.7', engines: { node: '^24.22.3 || >=26.13.1' } }))
     vi.stubEnv('DSH_HOME', home)
     vi.stubEnv('DSH_WIN32_VERIFY_DSH', '')
     try {
       const installed = findInstalledDsh('web')
       expect(installed?.version).toBe('9.8.7')
+      expect(installed?.nodeRange).toBe('^24.22.3 || >=26.13.1')
       expect(installed?.source).toBe('shared-profile')
       expect(installed?.packageJson).toBe(realpathSync(manifest))
     } finally {
@@ -217,6 +254,35 @@ describe('verify isolation orchestration with fakes', () => {
       })
       writePackage(root, '@deepseek-ai/dsh-tool-executor-native')
       expect(resolveInstalledTree(selected).components['@deepseek-ai/dsh-tool-executor-native']?.owner).toBe('@deepseek-ai/dsh-base')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('resolves split sessions from the store peers and the native registry from base', () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-win32-session-store-'))
+    try {
+      const selected = writeStoreTree(root)
+      const { components } = resolveInstalledTree(selected)
+      expect(components['@deepseek-ai/dsh-session'].owner).toBe('@deepseek-ai/dsh-session-store')
+      expect(components['@deepseek-ai/dsh-session-data']?.owner).toBe('@deepseek-ai/dsh-session-store')
+      expect(components['@deepseek-ai/dsh-session-data-persisted']?.owner).toBe('@deepseek-ai/dsh-base')
+      expect(components['@deepseek-ai/dsh-tool-registry-native']?.owner).toBe('@deepseek-ai/dsh-base')
+      expect(components['@deepseek-ai/dsh-tool-executor-native']).toBeUndefined()
+
+      writePackage(root, '@deepseek-ai/dsh-session-store')
+      expect(() => resolveInstalledTree(selected)).toThrow(/session-store does not declare .*dsh-session/)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects a provider that resolves its own copy of the store session data peer', () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-win32-session-split-'))
+    try {
+      const selected = writeStoreTree(root)
+      writePackage(join(root, 'node_modules/@deepseek-ai/dsh-session-data-persisted'), '@deepseek-ai/dsh-session-data')
+      expect(() => resolveInstalledTree(selected)).toThrow(/different .*dsh-session-data peer identity/)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

@@ -23,6 +23,7 @@ import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } fr
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import process from 'node:process'
 import { execFileSync } from 'node:child_process'
+import semver from 'semver'
 
 export type VerifyCheckStatus = 'pass' | 'fail'
 
@@ -46,6 +47,7 @@ export interface VerifyReport {
 export interface InstalledDsh {
   packageJson: string
   version: string
+  nodeRange?: string
   source: NonNullable<VerifyReport['installedDshSource']>
 }
 
@@ -105,7 +107,6 @@ const DSH_DIRECT_COMPONENTS = [
 ] as const
 const BASE_COMPONENTS = [
   '@deepseek-ai/dsh-agent',
-  '@deepseek-ai/dsh-session',
   '@deepseek-ai/dsh-session-projection',
   '@deepseek-ai/dsh-system-prompt',
   '@deepseek-ai/dsh-tools',
@@ -118,11 +119,17 @@ const WORKING_DIRECTORY_COMPONENTS = [
   '@deepseek-ai/dsh-fs-sandbox',
   '@deepseek-ai/dsh-fs-local',
 ] as const
-type RequiredLiveComponent = typeof DSH_DIRECT_COMPONENTS[number] | typeof BASE_COMPONENTS[number]
+const SESSION = '@deepseek-ai/dsh-session'
+const SESSION_STORE = '@deepseek-ai/dsh-session-store'
+const SESSION_DATA = '@deepseek-ai/dsh-session-data'
+const SESSION_PROVIDER = '@deepseek-ai/dsh-session-data-persisted'
+type RequiredLiveComponent = typeof DSH_DIRECT_COMPONENTS[number] | typeof BASE_COMPONENTS[number] | typeof SESSION
 /** DSH 0.2.2 dispatches tool calls only through an executor selected in the composition. */
 const TOOL_EXECUTOR_COMPONENT = '@deepseek-ai/dsh-tool-executor-native'
+const TOOL_REGISTRY_COMPONENT = '@deepseek-ai/dsh-tool-registry-native'
 type WorkingDirectoryComponent = typeof WORKING_DIRECTORY_COMPONENTS[number]
-type OptionalLiveComponent = WorkingDirectoryComponent | typeof TOOL_EXECUTOR_COMPONENT
+type OptionalLiveComponent = WorkingDirectoryComponent | typeof TOOL_EXECUTOR_COMPONENT | typeof TOOL_REGISTRY_COMPONENT
+  | typeof SESSION_STORE | typeof SESSION_DATA | typeof SESSION_PROVIDER
 type LiveComponent = RequiredLiveComponent | OptionalLiveComponent
 
 function unsupported(reason: string): VerifyReport {
@@ -140,18 +147,23 @@ function failed(name: string, detail: string, installedDshVersion?: string): Ver
   }
 }
 
-/** DSH supports Node 22.19+, skips 23, and supports 24+. */
-export function supportsDshNode(version: string): boolean {
-  const [major = 0, minor = 0] = version.split('.').map(Number)
-  return (major === 22 && minor >= 19) || major >= 24
+/** Hosts without an engine declaration retain the standalone CLI baseline. */
+export const CLI_NODE_RANGE = '^22.19.0 || >=24.0.0'
+
+export function declaredNodeRange(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() !== '' && semver.validRange(value) !== null ? value : undefined
+}
+
+export function supportsDshNode(version: string, range = CLI_NODE_RANGE): boolean {
+  return semver.satisfies(version, range)
 }
 
 function readInstalledDsh(packageJson: string, source: InstalledDsh['source']): InstalledDsh | undefined {
   try {
     const canonical = realpathSync(packageJson)
-    const manifest = JSON.parse(readFileSync(canonical, 'utf8')) as { name?: unknown; version?: unknown }
+    const manifest = JSON.parse(readFileSync(canonical, 'utf8')) as { name?: unknown; version?: unknown; engines?: { node?: unknown } }
     if (manifest.name !== '@deepseek-ai/dsh' || typeof manifest.version !== 'string') return undefined
-    return { packageJson: canonical, version: manifest.version, source }
+    return { packageJson: canonical, version: manifest.version, source, nodeRange: declaredNodeRange(manifest.engines?.node) }
   } catch {
     return undefined
   }
@@ -256,7 +268,7 @@ export interface ResolvedInstalledComponent {
   version: string
   manifestPath: string
   entryPath: string
-  owner: '@deepseek-ai/dsh' | '@deepseek-ai/dsh-base'
+  owner: '@deepseek-ai/dsh' | '@deepseek-ai/dsh-base' | typeof SESSION_STORE
 }
 
 export interface ResolvedInstalledTree {
@@ -327,11 +339,22 @@ function resolveOwnedComponent(
   return { name, version: manifest.version, manifestPath, entryPath, owner: ownerName }
 }
 
-/**
- * Close resolution over two exact package-owner manifests. There is no
- * multi-root retry: every component must be declared by and resolve from the
- * same installed DSH or dsh-base owner edge, inside one canonical install.
- */
+/** DSH 0.3 moved the session API and data contracts to peers of the stock store. */
+function resolveSessionComponents(base: ResolvedOwner, boundary: string): ResolvedInstalledComponent[] {
+  if (!declaredBy(base, SESSION_STORE, false) && !declaredBy(base, SESSION_PROVIDER, false)) {
+    return [resolveOwnedComponent(base, '@deepseek-ai/dsh-base', SESSION, boundary, true)]
+  }
+  const store = resolveOwnedComponent(base, '@deepseek-ai/dsh-base', SESSION_STORE, boundary, false)
+  const owner = readOwner(store.manifestPath, SESSION_STORE, boundary)
+  return [
+    store,
+    resolveOwnedComponent(base, '@deepseek-ai/dsh-base', SESSION_PROVIDER, boundary, false),
+    resolveOwnedComponent(owner, SESSION_STORE, SESSION, boundary, true),
+    resolveOwnedComponent(owner, SESSION_STORE, SESSION_DATA, boundary, true),
+  ]
+}
+
+/** Follow only declared owner edges inside one canonical install. Never retry from another root. */
 export function resolveInstalledTree(selectedPackageJson: string): ResolvedInstalledTree {
   const selectedManifestPath = realpathSync(selectedPackageJson)
   const boundary = canonicalBoundaryFor(selectedManifestPath)
@@ -342,12 +365,13 @@ export function resolveInstalledTree(selectedPackageJson: string): ResolvedInsta
   const entries = [
     ...DSH_DIRECT_COMPONENTS.map(name => resolveOwnedComponent(dsh, '@deepseek-ai/dsh', name, boundary, false)),
     ...BASE_COMPONENTS.map(name => resolveOwnedComponent(base, '@deepseek-ai/dsh-base', name, boundary, true)),
+    ...resolveSessionComponents(base, boundary),
     ...(declaredBy(base, '@deepseek-ai/dsh-working-directory', false)
       ? WORKING_DIRECTORY_COMPONENTS.map(name => resolveOwnedComponent(base, '@deepseek-ai/dsh-base', name, boundary, false))
       : []),
-    ...(declaredBy(base, TOOL_EXECUTOR_COMPONENT, false)
-      ? [resolveOwnedComponent(base, '@deepseek-ai/dsh-base', TOOL_EXECUTOR_COMPONENT, boundary, false)]
-      : []),
+    ...([TOOL_EXECUTOR_COMPONENT, TOOL_REGISTRY_COMPONENT] as const)
+      .filter(name => declaredBy(base, name, false))
+      .map(name => resolveOwnedComponent(base, '@deepseek-ai/dsh-base', name, boundary, false)),
   ]
   const components = Object.fromEntries(entries.map(component => [component.name, component])) as ResolvedInstalledTree['components']
   // Peer imports inside each loaded package must converge on the exact
@@ -643,6 +667,13 @@ export async function verifyInstalledStack(
   if (installed === undefined) {
     return failed('installed_dsh', 'no installed @deepseek-ai/dsh dependency tree was found; run verify from an existing DSH installation')
   }
+  if (installed.nodeRange !== undefined && !supportsDshNode(dependencies.nodeVersion, installed.nodeRange)) {
+    return {
+      ...unsupported(`Node ${dependencies.nodeVersion} is outside the installed DSH requirement ${installed.nodeRange}`),
+      installedDshVersion: installed.version,
+      installedDshSource: installed.source,
+    }
+  }
 
   let directories: VerifyDirectories
   try {
@@ -757,6 +788,33 @@ export function createVerificationAgent(id: string, session: unknown, ctx: any):
   }
 }
 
+/** Mirror the stock session-store lifecycle, with no persistence backend or agent loop. */
+async function createStoreHarness(ctx: any, id: string, owner: any): Promise<TerminalHarness> {
+  const data = await ctx.sessionData.create(id, { cwd: requireEnvironment('DSH_WIN32_VERIFY_WORKSPACE') })
+  let leaveSession: (() => void) | undefined
+  let leaveAgent: (() => void) | undefined
+  const disposeAgent = async () => {
+    try {
+      await data.close()
+    } finally {
+      try { leaveAgent?.() } finally { leaveSession?.() }
+    }
+  }
+  try {
+    const session = ctx.sessions.prepare(data, { mode: 'create' })
+    const agent = createVerificationAgent(id, session, owner)
+    await data.flush()
+    leaveSession = owner.sessions.enter(session)
+    owner.sessions.announce(session)
+    leaveAgent = ctx.agents.enter(agent)
+    await ctx.agents.announce(agent, 'startup')
+    return { ctx, agent, disposeAgent }
+  } catch (error) {
+    await disposeAgent()
+    throw error
+  }
+}
+
 export async function composeOfficialHarness(
   tree: ResolvedInstalledTree,
   load: (name: LiveComponent) => Promise<any> = async name => {
@@ -782,6 +840,11 @@ export async function composeOfficialHarness(
       load('@deepseek-ai/dsh-sandbox-policy'),
     ])
     ctx = new cordis.Context()
+    const usesStore = tree.components[SESSION_STORE] !== undefined
+    if (usesStore) {
+      await ctx.plugin((await load(SESSION_STORE)).default)
+      await ctx.plugin((await load(SESSION_PROVIDER)).default)
+    }
     // Match the stock base ordering: the execution world precedes tools;
     // tools waits on systemPrompt, which is mounted immediately after it.
     await ctx.plugin(agentModule.default)
@@ -794,13 +857,17 @@ export async function composeOfficialHarness(
     if (ctx.get('systemPrompt') === undefined || ctx.get('tools') === undefined) {
       throw new Error('stock tools/systemPrompt services did not activate')
     }
-    // A tools service that selects executors cannot run a call without one.
-    // Mount the stock native executor from the selected base, never our own.
+    // Registry-based DSH replaced the native executor with a native root.
+    // A dispatch service and its provider must come from the same base.
     const selectsExecutor = typeof ctx.get('tools').setExecutor === 'function'
-    if (selectsExecutor !== (tree.components[TOOL_EXECUTOR_COMPONENT] !== undefined)) {
-      throw new Error('the tools service and the declared native executor disagree')
+    const selectsRoot = typeof ctx.get('tools').setRoot === 'function'
+    if ((selectsExecutor && selectsRoot)
+      || selectsExecutor !== (tree.components[TOOL_EXECUTOR_COMPONENT] !== undefined)
+      || selectsRoot !== (tree.components[TOOL_REGISTRY_COMPONENT] !== undefined)) {
+      throw new Error('the tools service and the declared native provider disagree')
     }
     if (selectsExecutor) await ctx.plugin(await load(TOOL_EXECUTOR_COMPONENT))
+    if (selectsRoot) await ctx.plugin(await load(TOOL_REGISTRY_COMPONENT))
     // Newer stock hosts require this service before persistent pwsh can mount.
     // Resolve it only through the selected base, never from our legacy peers.
     if (tree.components['@deepseek-ai/dsh-working-directory'] !== undefined) {
@@ -838,6 +905,11 @@ export async function composeOfficialHarness(
 
     const rawId = `dsh-win32-verify-${process.pid}`
     const id = sessionModule.SessionId(rawId)
+    if (usesStore) {
+      const scope = ctx.plugin({ name: 'verify-session', inject: ['sessions'], apply() {} })
+      await scope
+      return await createStoreHarness(ctx, id, scope.ctx)
+    }
     const scope = ctx.plugin(() => {})
     const session = sessionModule.Session.create(id)
     const agent = createVerificationAgent(id, session, scope.ctx)
@@ -880,10 +952,10 @@ export function errorCode(error: unknown): string | undefined {
 /** One model-facing pwsh call through either tools dispatch contract. */
 export async function runPwshTool(ctx: any, agent: any, command: string, signal: AbortSignal): Promise<any> {
   const callId = `dsh-win32-verify-${++nextCallId}`
-  if (typeof ctx.tools.setExecutor !== 'function') {
+  if (typeof ctx.tools.setExecutor !== 'function' && typeof ctx.tools.setRoot !== 'function') {
     return ctx.tools.execute({ callId, name: 'pwsh', arguments: { command }, agent, signal })
   }
-  // DSH 0.2.2 takes raw model-call batches and settles them through the executor.
+  // Both the native executor and root registry accept raw model-call batches.
   const batch: any = await ctx.tools.execute({
     calls: [{ type: 'tool-call', id: callId, name: 'pwsh', arguments: JSON.stringify({ command }) }],
     signal,
