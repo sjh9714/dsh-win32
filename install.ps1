@@ -3,16 +3,21 @@
 # Checks Node, then runs the current DSH doctor and desktop shortcut setup.
 $ErrorActionPreference = 'Stop'
 
+$nodeRange = '^24.22.3 || >=26.13.1'
 $node = Get-Command node -ErrorAction SilentlyContinue
 if (-not $node) {
-  Write-Host 'Node.js 22.19+ is required. Install it first:' -ForegroundColor Yellow
+  Write-Host "Current DSH needs Node.js $nodeRange. Install it first:" -ForegroundColor Yellow
   Write-Host '  winget install OpenJS.NodeJS.LTS'
   exit 1
 }
 $version = (& node --version).TrimStart('v')
-$parts = $version.Split('.')
-if ([int]$parts[0] -lt 22 -or ([int]$parts[0] -eq 22 -and [int]$parts[1] -lt 19)) {
-  Write-Host "Node $version found, but DSH needs ^22.19.0 || >=24. Upgrade:" -ForegroundColor Yellow
+# This shortcut launches the current DSH, whose engine is stricter than the CLI's.
+$supported = $version -match '^\d+\.\d+\.\d+$' -and (
+  ([version]$version).Major -eq 24 -and [version]$version -ge [version]'24.22.3' -or
+  [version]$version -ge [version]'26.13.1'
+)
+if (-not $supported) {
+  Write-Host "Node $version found, but current DSH needs $nodeRange. Upgrade:" -ForegroundColor Yellow
   Write-Host '  winget install OpenJS.NodeJS.LTS'
   exit 1
 }

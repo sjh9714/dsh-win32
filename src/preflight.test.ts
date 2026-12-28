@@ -216,8 +216,27 @@ describe('runPreflight', () => {
     expect(check(report, 'windows_extra_directories')?.status).toBe('skip')
   })
 
+  it.each([
+    ['0.2.2-rc.5', '0.2.3-alpha.1', ['workspace_cwd', 'ptc_runtime', 'cordis_config', 'office_skills', 'deepseek_auth', 'plugin_exports', 'fork_source', 'tool_results', 'prompt_sources', 'image_config']],
+    ['0.2.3-alpha.2', '0.2.3-alpha.3', ['tool_registry', 'file_editing', 'client_plugins', 'bundle_resolution', 'document_tools']],
+    ['0.2.3-alpha.3', '0.2.3-alpha.4', ['session_store', 'cordis_events']],
+    ['0.2.3-alpha.4', '0.3.0-rc.1', ['agent_creation', 'session_projections', 'session_telemetry']],
+    ['0.3.0-rc.2', '0.3.0-rc.5', ['computer_use']],
+    ['0.3.0-rc.5', '0.4.0-alpha.1', ['auxiliary_models', 'credentials_startup', 'tool_selector', 'workflow_tools', 'agent_factory', 'subagent_results', 'session_forks', 'cordis_listeners', 'ptc_permissions', 'forge_worktrees']],
+    ['0.4.0-alpha.1', '0.4.0-alpha.2', ['compaction', 'ptc_mode', 'forge_services', 'workspace_stop', 'agent_loop_create']],
+    ['0.4.0-alpha.2', '0.4.0-rc.1', ['message_sources']],
+    ['0.4.0-rc.1', '0.4.0-rc.1', []],
+    ['0.4.0-rc.1', '0.2.2-rc.5', []],
+  ] as const)('warns only for changes crossed from %s to %s', (installed, version, names) => {
+    const report = runPreflight({ home: profileHome({}), target: version }, deps({ meta: { version }, installedVersion: () => installed }))
+    const warnings = report.checks.filter(item => item.status === 'warn').map(item => item.name)
+    expect(warnings.sort()).toEqual([...names].sort())
+    expect(check(report, 'release_notes')?.status).toBe('pass')
+    expect(report.exitCode).toBe(names.length ? 1 : 0)
+  })
+
   it('warns instead of passing when the target is newer than the reviewed release rules', () => {
-    const report = runPreflight({ home: profileHome({}), target: '0.2.3-alpha.1' }, deps({ meta: { version: '0.2.3-alpha.1' } }))
+    const report = runPreflight({ home: profileHome({}), target: '0.4.0-rc.2' }, deps({ meta: { version: '0.4.0-rc.2' }, installedVersion: () => '0.4.0-rc.1' }))
     expect(check(report, 'release_notes')).toMatchObject({ status: 'warn', fix: expect.stringContaining(UPGRADE_GUIDE) })
     expect(report).toMatchObject({ exitCode: 1, ok: true })
   })

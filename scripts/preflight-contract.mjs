@@ -15,7 +15,7 @@ import process from 'node:process'
 import { unmetRequirements } from '../lib/preflight.js'
 
 const DSH = '@deepseek-ai/dsh'
-const RUNTIMES = ['0.1.7-rc.1', '0.1.7', '0.2.0-rc.1', '0.2.1-rc.5', '0.2.2-alpha.2', '0.3.0']
+const RUNTIMES = ['0.1.7-rc.1', '0.1.7', '0.2.0-rc.1', '0.2.1-rc.5', '0.2.2-alpha.2', '0.3.0-rc.1', '0.3.0', '0.4.0-rc.1']
 const RANGES = ['^0.1.7', '>=0.1.7-0', '^0.1.0-rc.6 || ^0.1.7-alpha.1', '>=0.2.0-0 <0.3.0', '0.2.1-rc.5', '*', '', ' ', 'not a range', 'workspace:^', 'workspace:~', 'workspace:*', 'workspace:1.0.0']
 const IDENTITY = { name: 'contract-plugin', version: '1.0.0' }
 

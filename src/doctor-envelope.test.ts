@@ -74,6 +74,14 @@ describe('git_bash wrapper detection', () => {
 })
 
 describe('dsh-doctor/v1 envelope', () => {
+  it('warns for an unmet current DSH engine without applying it to the legacy bundle', () => {
+    const env = { DSH_WINDOWS_DSH_META: JSON.stringify({ ...JSON.parse(DSH_META), engines: { node: '>=99' } }) }
+    const node = (legacy: boolean) => runDoctor({ ...env, DOCTOR_EXTRA_ARGS: legacy ? '--legacy' : '' })
+      .envelope.checks.find((check: any) => check.name === 'node')
+    expect(node(false)).toMatchObject({ status: 'warn', detail: expect.stringContaining('>=99') })
+    expect(node(true).status).toBe('pass')
+  }, SPAWN_TIMEOUT)
+
   it.each([
     ['22.18.0', 'warn'],
     ['22.19.0', 'pass'],

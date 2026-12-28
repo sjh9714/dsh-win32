@@ -3,7 +3,7 @@ import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import semver from 'semver'
 import { profileDirectory, readManifest } from './profile-disable.ts'
-import { supportsDshNode } from './verify.ts'
+import { declaredNodeRange, supportsDshNode } from './verify.ts'
 
 const DSH = '@deepseek-ai/dsh'
 const MAX_BYTES = 1024 * 1024
@@ -29,9 +29,47 @@ const RELEASE_RULES = [
   { name: 'worktree_cleanup', since: '0.2.2-rc.2', detail: 'archiving a session now removes its eligible Git worktree directories by default while keeping branches and commits' },
   { name: 'windows_extra_directories', since: '0.2.2-rc.2', detail: 'on Windows, extra-directory grants now cover file tools only, not the terminal or PTC' },
   { name: 'shared_session_storage', since: '0.2.2-rc.2', detail: 'AgentTeam changed its session format, so every process sharing the same session storage must be upgraded together' },
+  // Use the release that shipped each change. The 0.3 and 0.4 RC notes also recap earlier alphas.
+  { name: 'workspace_cwd', since: '0.2.3-alpha.1', detail: 'the session directory now sets the Workspace Write boundary. Replace working_directory and delegated cwd with enter_worktree and exit_worktree' },
+  { name: 'ptc_runtime', since: '0.2.3-alpha.1', detail: 'Python PTC was removed and Node PTC now retains variables between calls by default' },
+  { name: 'cordis_config', since: '0.2.3-alpha.1', detail: 'check custom YAML and Cordis Loader and Include plugins against the new parsing and validation rules' },
+  { name: 'office_skills', since: '0.2.3-alpha.1', detail: 'move per-format Office commands and custom skill settings to /office' },
+  { name: 'deepseek_auth', since: '0.2.3-alpha.1', detail: 'custom model, search and web fetch plugins must obtain authorization through ctx.deepseekAuth' },
+  { name: 'plugin_exports', since: '0.2.3-alpha.1', detail: 'move imports from retired package subpaths to the package root or /types and inject the new session status service when reading it' },
+  { name: 'fork_source', since: '0.2.3-alpha.1', detail: 'custom session forks now require the full history and parentSource' },
+  { name: 'tool_results', since: '0.2.3-alpha.1', detail: 'update handlers for renamed tool error codes and read list_agents members from the agents field' },
+  { name: 'prompt_sources', since: '0.2.3-alpha.1', detail: 'custom prompt integrations must handle incremental system instructions by source and SDK time zones per message' },
+  { name: 'image_config', since: '0.2.3-alpha.1', detail: 'review custom pi-ai image limits because the adapter now resizes images before sending them' },
+  { name: 'tool_registry', since: '0.2.3-alpha.3', detail: 'replace native and PTC executor plugins with the corresponding root tool registries' },
+  { name: 'file_editing', since: '0.2.3-alpha.3', detail: 'file editing now defaults to apply_patch, so check tool allowlists and custom prompts' },
+  { name: 'client_plugins', since: '0.2.3-alpha.3', detail: 'update client plugins for React 19, dynamically loaded UI packages and changes to slot markup and global hooks' },
+  { name: 'bundle_resolution', since: '0.2.3-alpha.3', detail: 'bundles now load same-name plugins through their declared dependency paths, so check which copy each bundle selects' },
+  { name: 'document_tools', since: '0.2.3-alpha.3', detail: 'update custom Office tool references to the document_* names' },
+  { name: 'session_store', since: '0.2.3-alpha.4', detail: 'custom hosts must mount the session store and a session data provider and use writable data in place of Session.create' },
+  { name: 'cordis_events', since: '0.2.3-alpha.4', detail: 'ctx.emit now runs all listeners before throwing an AggregateError for synchronous failures' },
+  { name: 'agent_creation', since: '0.3.0-alpha.1', detail: 'replace declarative agents configuration and agent-loop factory calls with creation and resume through ctx.agents' },
+  { name: 'session_projections', since: '0.3.0-alpha.1', detail: 'plugins that manage projection state must use SessionData for runtime state' },
+  { name: 'session_telemetry', since: '0.3.0-alpha.1', detail: 'session logs now support batch reporting only. Remove per-event telemetry settings' },
+  { name: 'computer_use', since: '0.3.0-rc.3', detail: 'Computer Use is enabled by default. Review plugin settings and application permissions' },
+  { name: 'auxiliary_models', since: '0.4.0-alpha.1', detail: 'review auxiliary-model settings for titles, Timeline and translation because the provider receiving and billing requests may change' },
+  { name: 'credentials_startup', since: '0.4.0-alpha.1', detail: 'a credentials entry that fails to activate can now block startup. Check the credential store before upgrading' },
+  { name: 'tool_selector', since: '0.4.0-alpha.1', detail: 'replace the removed dsh-agent-tool-presentation selector in custom presets with the native or PTC registry' },
+  { name: 'workflow_tools', since: '0.4.0-alpha.1', detail: 'remove references to the retired workflow and Ralph tools and Ralph bundle' },
+  { name: 'agent_factory', since: '0.4.0-alpha.1', detail: 'implement AgentFactory.start and migrate request listeners from agent/request-error to agent/request-finish' },
+  { name: 'subagent_results', since: '0.4.0-alpha.1', detail: 'read the final subagent reply instead of structured output and replace agentCarrier and parentAgentOptionsForDelegation imports' },
+  { name: 'session_forks', since: '0.4.0-alpha.1', detail: 'adapt custom forks to the new session data API and add capabilities and reserveDeletion to persistence providers' },
+  { name: 'cordis_listeners', since: '0.4.0-alpha.1', detail: 'pass EventOptions objects to ctx.on and ctx.once and migrate associated service keys to the colon separator' },
+  { name: 'ptc_permissions', since: '0.4.0-alpha.1', detail: 'tool calls inside an elevated run_code now inherit its permissions. Review approvals for programs that call other tools' },
+  { name: 'forge_worktrees', since: '0.4.0-alpha.1', detail: 'worktree operations moved out of Forge code review. Update custom worktree integrations' },
+  { name: 'compaction', since: '0.4.0-alpha.2', detail: 'review custom compaction thresholds and summary budgets for the later trigger and retained tool results' },
+  { name: 'ptc_mode', since: '0.4.0-alpha.2', detail: 'Node PTC now uses scoped-repl only. Remove executionMode, scriptPersistence and replScoped settings' },
+  { name: 'forge_services', since: '0.4.0-alpha.2', detail: 'move Forge calls to the status, actions, code, review, discussion and viewer services' },
+  { name: 'workspace_stop', since: '0.4.0-alpha.2', detail: 'workspace/session-stop now carries a sessionIds list and also runs on permanent deletion' },
+  { name: 'agent_loop_create', since: '0.4.0-alpha.2', detail: 'replace AgentLoop.create with agents.create' },
+  { name: 'message_sources', since: '0.4.0-alpha.3', detail: 'move custom MessageSourceMap declarations to @deepseek-ai/dsh-llm/types' },
 ]
 /** Newest release whose notes were read for RELEASE_RULES. Raise it with each review (docs/releasing.md). */
-const RULES_REVIEWED_THROUGH = '0.2.2-rc.5'
+const RULES_REVIEWED_THROUGH = '0.4.0-rc.1'
 
 export type PreflightStatus = 'pass' | 'warn' | 'fail' | 'skip'
 
@@ -165,9 +203,10 @@ function pluginFix(
   return `its newest release ${latest.version} is not compatible either, so ${stay}`
 }
 
-function checkNode(add: Add, range: unknown, nodeVersion: string, target: string): void {
-  if (typeof range === 'string' && semver.validRange(range) !== null) {
-    if (semver.satisfies(nodeVersion, range)) add('node', 'pass', `${nodeVersion} satisfies ${range} declared by ${target}`)
+function checkNode(add: Add, engine: unknown, nodeVersion: string, target: string): void {
+  const range = declaredNodeRange(engine)
+  if (range !== undefined) {
+    if (supportsDshNode(nodeVersion, range)) add('node', 'pass', `${nodeVersion} satisfies ${range} declared by ${target}`)
     else add('node', 'fail', `node ${nodeVersion} is outside ${range} declared by ${target}`, 'upgrade Node.js before upgrading DSH')
   } else if (supportsDshNode(nodeVersion)) {
     add('node', 'pass', `${target} declares no engines.node; ${nodeVersion} meets the dsh-win32 baseline ^22.19.0 || >=24`)

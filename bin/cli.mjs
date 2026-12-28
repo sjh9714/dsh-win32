@@ -14,7 +14,7 @@ import process from 'node:process'
 import { offerSetupStar } from './setup-consent.mjs'
 // Shared with the runtime so the two never drift; lib/ always ships with bin/.
 import { findGitBash, installPreset, busyboxPath } from '../lib/preset-install.js'
-import { findInstalledDsh, supportsDshNode, verifyInstalledStack } from '../lib/verify.js'
+import { CLI_NODE_RANGE, declaredNodeRange, findInstalledDsh, supportsDshNode, verifyInstalledStack } from '../lib/verify.js'
 import { inspectLegacyPersonas } from '../lib/persona-diagnostic.js'
 import { disableProfile } from '../lib/profile-disable.js'
 import { runPreflight } from '../lib/preflight.js'
@@ -77,7 +77,7 @@ function dshReleaseMeta() {
     }
   }
   try {
-    const output = execFileSync(WIN ? 'npm.cmd' : 'npm', ['view', '@deepseek-ai/dsh', 'version', 'dependencies', '--json'], {
+    const output = execFileSync(WIN ? 'npm.cmd' : 'npm', ['view', '@deepseek-ai/dsh', 'version', 'dependencies', 'engines', '--json'], {
       encoding: 'utf8',
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'ignore'],
@@ -167,14 +167,12 @@ function collectChecks({ legacy = false, profile = 'web' } = {}) {
   const add = (name, status, detail, fix) =>
     checks.push(fix === undefined ? { name, status, detail } : { name, status, detail, fix })
 
-  // Range is the one declared by the deepseek-harness root package.json, not
-  // a threshold derived from an observed failure (#1719, #2259). Two states on
-  // purpose. npm surfaces an out-of-range engine as EBADENGINE, a warning
-  // rather than an error, so a doctor that fails here is stricter than the
-  // packaging system that owns the constraint. Any `fail` boundary below the
-  // declared range would be a number nothing declares.
-  if (supportsDshNode(process.versions.node)) add('node', 'pass', process.versions.node)
-  else add('node', 'warn', `node ${process.versions.node} is outside DSH's declared range ^22.19.0 || >=24.0.0 (deepseek-harness root package.json)`)
+  // Doctor checks the current release and warns like npm's EBADENGINE.
+  // The legacy bundle does not depend on the current host.
+  const release = dshReleaseMeta()
+  const range = legacy ? undefined : declaredNodeRange(release?.engines?.node)
+  if (supportsDshNode(process.versions.node, range)) add('node', 'pass', process.versions.node)
+  else add('node', 'warn', `node ${process.versions.node} is outside ${range === undefined ? 'the dsh-win32 baseline' : 'the current DSH requirement'} ${range ?? CLI_NODE_RANGE}`)
 
   const pnpm = findPnpm()
   if (!legacy) add('pnpm', 'skip', 'current DSH setup does not install a bundle or custom preset')
@@ -210,7 +208,6 @@ function collectChecks({ legacy = false, profile = 'web' } = {}) {
     add('dsh-win32/bundle', 'warn', `profile runs ${wiredBundle}, this CLI is ${SELF_VERSION}`, `${legacySetupCommand(profile, sandboxedPreset, true)}. If pnpm holds the release, retry after the configured minimum release age has elapsed; do not lower the policy. ${LEGACY_RESET_NOTICE}`)
   }
 
-  const release = dshReleaseMeta()
   const official = hasOfficialWindowsStack(release)
   if (release === undefined) {
     add('dsh_current', 'warn', 'could not read the current @deepseek-ai/dsh release metadata', 'check the network and re-run npx dsh-win32 doctor')

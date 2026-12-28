@@ -4,6 +4,12 @@ import { describe, expect, it } from 'vitest'
 const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8')
 
 describe('official Windows acceptance policy', () => {
+  it('runs the current DSH Node floor on schedule and retains rolling Node 24 coverage on pushes', () => {
+    const matrix = workflow.split('  official-live-acceptance:')[1]?.split('    name: official live acceptance')[0]
+    expect(matrix).toContain(`github.event_name == 'schedule' && '{"node":["24.22.3"]`)
+    expect(matrix).toContain(`|| '{"node":["24.22.3","24"]`)
+  })
+
   it('discovers omitted npm peers from the installed official tree instead of guessing release names', () => {
     expect(workflow).toContain('node scripts/official-runtime-peers.mjs $dshManifest')
     expect(workflow).not.toContain("'@deepseek-ai/dsh-code-runtime'")
